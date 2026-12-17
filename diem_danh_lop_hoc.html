@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Attendance - Điểm danh lớp học</title>
+<style>
+:root{--navy:#17365d;--blue:#2563eb;--bg:#f3f6fb;--muted:#64748b;--line:#e5eaf2}
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:#172033}
+header{background:linear-gradient(120deg,#17365d,#2563eb);color:white;padding:24px max(18px,calc((100% - 1100px)/2))}
+header h1{margin:0 0 7px;font-size:25px}header p{margin:0;color:#dbeafe;font-size:14px}
+main{max-width:1100px;margin:24px auto;padding:0 16px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+.card,.panel{background:white;border:1px solid var(--line);border-radius:14px;padding:17px;box-shadow:0 3px 12px #17203308}
+.stat-label{color:var(--muted);font-size:13px}.stat-number{font-size:27px;font-weight:700;margin-top:8px}
+.panel{margin-bottom:18px}.panel h2{font-size:17px;margin:0 0 15px}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+input,select{border:1px solid #d7deea;border-radius:9px;padding:11px 12px;font:inherit;background:white;min-width:0}
+#name{flex:1;min-width:180px}#search{flex:1;min-width:170px}
+button{border:0;border-radius:9px;padding:11px 15px;font-weight:600;cursor:pointer;font-size:14px}
+.primary{background:var(--blue);color:white}.secondary{background:#eaf1ff;color:#1d4ed8}.danger{background:#fee2e2;color:#b91c1c}
+button:hover{filter:brightness(.97)}
+.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:650px}
+th,td{text-align:left;padding:13px 10px;border-bottom:1px solid var(--line);font-size:14px}
+th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+.status{font-size:12px;font-weight:700;padding:6px 9px;border-radius:20px;display:inline-block}
+.present{background:#dcfce7;color:#166534}.absent{background:#fee2e2;color:#991b1b}.late{background:#fef3c7;color:#92400e}.unset{background:#eef2f7;color:#475569}
+.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{padding:7px 9px;font-size:12px}
+.empty{text-align:center;color:var(--muted);padding:30px}
+.footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+@media(max-width:700px){.stats{grid-template-columns:repeat(2,1fr)}header h1{font-size:21px}.toolbar>*{width:100%}main{margin:16px auto}.card{padding:14px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>📋 ATTENDANCE SYSTEM</h1>
+  <p>Hệ thống quản lý và điểm danh học sinh</p>
+</header>
+<main>
+  <section class="stats">
+    <div class="card"><div class="stat-label">Tổng học sinh</div><div class="stat-number" id="total">0</div></div>
+    <div class="card"><div class="stat-label">Có mặt</div><div class="stat-number" id="presentCount">0</div></div>
+    <div class="card"><div class="stat-label">Vắng mặt</div><div class="stat-number" id="absentCount">0</div></div>
+    <div class="card"><div class="stat-label">Đi muộn</div><div class="stat-number" id="lateCount">0</div></div>
+  </section>
+
+  <section class="panel">
+    <h2>➕ Thêm học sinh</h2>
+    <div class="toolbar">
+      <input id="name" type="text" placeholder="Nhập họ và tên học sinh">
+      <input id="studentId" type="text" placeholder="Mã học sinh (không bắt buộc)" style="flex:1">
+      <button class="primary" onclick="addStudent()">Thêm học sinh</button>
+    </div>
+    <div style="color:#64748b;font-size:12px">Ngày điểm danh: <strong id="today"></strong></div>
+  </section>
+
+  <section class="panel">
+    <h2>📝 Danh sách điểm danh</h2>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Tìm tên hoặc mã học sinh..." oninput="render()">
+      <select id="filter" onchange="render()">
+        <option value="all">Tất cả trạng thái</option>
+        <option value="present">Có mặt</option>
+        <option value="absent">Vắng mặt</option>
+        <option value="late">Đi muộn</option>
+        <option value="unset">Chưa điểm danh</option>
+      </select>
+      <button class="secondary" onclick="exportCSV()">⬇ Xuất CSV</button>
+      <button class="danger" onclick="resetAttendance()">Đặt lại điểm danh</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>STT</th><th>Mã học sinh</th><th>Họ và tên</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+        <tbody id="studentList"></tbody>
+      </table>
+      <div id="empty" class="empty" hidden>Chưa có học sinh. Hãy thêm học sinh ở phía trên.</div>
+    </div>
+    <div class="footer">
+      <span id="summary">Hiển thị 0 học sinh</span>
+      <span>Dữ liệu được lưu trên trình duyệt này.</span>
+    </div>
+  </section>
+</main>
+<script>
+const KEY='attendance_students_v1';
+let students=[];
+try{students=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){students=[]}
+const today=new Date();
+document.getElementById('today').textContent=today.toLocaleDateString('vi-VN');
+function save(){localStorage.setItem(KEY,JSON.stringify(students))}
+function addStudent(){
+  const name=document.getElementById('name').value.trim();
+  const id=document.getElementById('studentId').value.trim();
+  if(!name){alert('Vui lòng nhập họ và tên học sinh.');return}
+  if(students.some(s=>s.id===id && id)){alert('Mã học sinh này đã tồn tại.');return}
+  students.push({id:id||('HS'+String(Date.now()).slice(-6)),name,status:'unset'});
+  document.getElementById('name').value='';
+  document.getElementById('studentId').value='';
+  save();render();
+}
+function setStatus(id,status){
+  const s=students.find(x=>x.id===id);if(s){s.status=status;save();render()}
+}
+function removeStudent(id){
+  const s=students.find(x=>x.id===id);
+  if(s && confirm('Xóa học sinh '+s.name+' khỏi danh sách?')){
+    students=students.filter(x=>x.id!==id);save();render();
+  }
+}
+function resetAttendance(){
+  if(!students.length)return;
+  if(confirm('Đưa trạng thái của tất cả học sinh về “Chưa điểm danh”?')){
+    students.forEach(s=>s.status='unset');save();render();
+  }
+}
+const labels={present:'Có mặt',absent:'Vắng mặt',late:'Đi muộn',unset:'Chưa điểm danh'};
+function render(){
+  const q=document.getElementById('search').value.toLocaleLowerCase('vi');
+  const f=document.getElementById('filter').value;
+  const filtered=students.filter(s=>(s.name+' '+s.id).toLocaleLowerCase('vi').includes(q)&&(f==='all'||s.status===f));
+  document.getElementById('total').textContent=students.length;
+  for(const status of ['present','absent','late'])
+    document.getElementById(status+'Count').textContent=students.filter(s=>s.status===status).length;
+  document.getElementById('studentList').innerHTML=filtered.map((s,i)=>`
+    <tr>
+      <td>${i+1}</td><td>${escapeHTML(s.id)}</td><td><strong>${escapeHTML(s.name)}</strong></td>
+      <td><span class="status ${s.status}">${labels[s.status]}</span></td>
+      <td><div class="actions">
+        <button class="secondary" onclick="setStatus('${escapeJS(s.id)}','present')">Có mặt</button>
+        <button class="danger" onclick="setStatus('${escapeJS(s.id)}','absent')">Vắng</button>
+        <button style="background:#fef3c7;color:#92400e" onclick="setStatus('${escapeJS(s.id)}','late')">Muộn</button>
+        <button class="danger" onclick="removeStudent('${escapeJS(s.id)}')">Xóa</button>
+      </div></td>
+    </tr>`).join('');
+  document.getElementById('empty').hidden=filtered.length!==0;
+  document.getElementById('summary').textContent=`Hiển thị ${filtered.length}/${students.length} học sinh`;
+}
+function escapeHTML(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function escapeJS(v){return String(v).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}
+function exportCSV(){
+  if(!students.length){alert('Danh sách đang trống.');return}
+  const rows=[['Ma hoc sinh','Ho va ten','Trang thai'],...students.map(s=>[s.id,s.name,labels[s.status]])];
+  const csv='\uFEFF'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));
+  const a=document.createElement('a');a.href=url;a.download='diem-danh-'+today.toISOString().slice(0,10)+'.csv';a.click();URL.revokeObjectURL(url);
+}
+document.getElementById('name').addEventListener('keydown',e=>{if(e.key==='Enter')addStudent()});
+render();
+</script>
+</body>
+</html>
